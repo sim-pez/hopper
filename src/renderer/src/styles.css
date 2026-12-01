@@ -460,6 +460,15 @@ label.inline {
   overflow: hidden;
   display: flex;
 }
+.tab-pane {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+/* Inactive tabs stay mounted (so unsaved edits survive a tab switch), hidden. */
+.tab-pane[hidden] {
+  display: none;
+}
 .tab-view {
   flex: 1;
   display: flex;
@@ -1015,8 +1024,11 @@ table.grid thead th {
 }
 /* Dragged to reorder columns; the target gets an accent rule on the side the
    dragged column would land. */
-table.grid thead th.col-drop-target {
+table.grid thead th.col-drop-before {
   box-shadow: inset 2px 0 0 var(--accent);
+}
+table.grid thead th.col-drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
 }
 .th-inner {
   display: inline-flex;
@@ -1105,9 +1117,12 @@ tbody tr:hover .cell {
 .cell.sel.anchor {
   box-shadow: inset var(--ring);
 }
-/* The header row can be selected too, when a drag extends up into it. */
+/* The header row can be selected too, when a drag extends up into it. The
+   tint is layered over the header's own opaque fill: --sel is translucent, and
+   a sticky header must never let the rows scrolling under it show through. */
 table.grid thead th.sel {
-  background: var(--sel);
+  background-color: var(--bg-alt);
+  background-image: linear-gradient(var(--sel), var(--sel));
 }
 .cell-text {
   display: inline-block;
@@ -1123,7 +1138,7 @@ table.grid thead th.sel {
    transparent until hover/select) so it never pushes the text past the
    cell's right edge. */
 .cell.has-fk .cell-text {
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - var(--space-5));
 }
 /* Follow a foreign key. Hidden until the cell is hovered or selected, so a
    table full of keys doesn't turn into a table full of buttons. */
@@ -1149,6 +1164,16 @@ table.grid thead th.sel {
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
   padding: 0 var(--space-1);
+}
+/* The cell being edited sits above its neighbours, so an editor wider than a
+   narrow column covers the next cells instead of having their text drawn on
+   top of it. Below the sticky header (z-index 2). */
+table.grid td.cell.editing {
+  z-index: 1;
+}
+/* Holds the edited cell at its usual width under the floating editor. */
+.cell-ghost {
+  visibility: hidden;
 }
 /* Overlays the td's own box exactly (its padding edge), rather than sitting
    inset within the cell's padded content area — one ring the size of the

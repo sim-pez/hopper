@@ -17,6 +17,7 @@ import {
   errorText,
   FILTER_OPS,
   historyKey,
+  isTemporalType,
   opTakesValue,
   parseEdit,
   sqlLiteral,
@@ -269,9 +270,12 @@ export function TableTabView({ tab }: Props): JSX.Element {
     setDeletes(new Set())
   }
 
+  // Dates and times start newest first, since that's nearly always what you
+  // want from them; every other column starts ascending. Clicking again flips it.
   const onSort = (column: string) => {
     setOffset(0)
-    setSort((prev) => (prev?.column === column ? { column, desc: !prev.desc } : { column, desc: false }))
+    const newestFirst = isTemporalType(data?.columns.find((c) => c.name === column)?.dataType)
+    setSort((prev) => (prev?.column === column ? { column, desc: !prev.desc } : { column, desc: newestFirst }))
   }
 
   const addFilter = (column: string) => {

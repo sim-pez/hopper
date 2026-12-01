@@ -104,6 +104,20 @@ function announceStateChange(
   }
 }
 
+/** The console tracks whichever connection the active tab belongs to, so a
+ *  query typed while a table/query tab is open runs against the right database
+ *  — not whichever connection was connected last. A hidden console stays
+ *  hidden; only what it would reopen to changes. */
+function consoleFollows(
+  s: AppState,
+  connectionId: string
+): Pick<AppState, 'consoleConnectionId' | 'lastConsoleConnectionId'> {
+  return {
+    consoleConnectionId: s.consoleConnectionId !== null ? connectionId : null,
+    lastConsoleConnectionId: connectionId
+  }
+}
+
 export const useStore = create<AppState>((set, get) => ({
   workspaces: [],
   activeWorkspaceId: null,
@@ -171,13 +185,7 @@ export const useStore = create<AppState>((set, get) => ({
 
   openTab: (tab) =>
     set((s) => {
-      const consoleFields = {
-        // The console tracks whichever connection the active tab belongs to,
-        // so a query typed while a table/query tab is open runs against the
-        // right database — not whichever connection was connected last.
-        consoleConnectionId: s.consoleConnectionId !== null ? tab.connectionId : s.consoleConnectionId,
-        lastConsoleConnectionId: tab.connectionId
-      }
+      const consoleFields = consoleFollows(s, tab.connectionId)
       const existing = s.tabs.find(
         (t) =>
           t.kind === tab.kind &&
@@ -207,18 +215,16 @@ export const useStore = create<AppState>((set, get) => ({
         s.activeTabId === tabId ? (tabs.length ? tabs[tabs.length - 1].id : null) : s.activeTabId
       const dirtyTabs = { ...s.dirtyTabs }
       delete dirtyTabs[tabId]
-      return { tabs, activeTabId, dirtyTabs }
+      // Closing the active tab activates another, and the console goes with it.
+      const nextActive = activeTabId !== s.activeTabId ? tabs.find((t) => t.id === activeTabId) : undefined
+      return { tabs, activeTabId, dirtyTabs, ...(nextActive ? consoleFollows(s, nextActive.connectionId) : {}) }
     }),
 
   setActiveTab: (tabId) =>
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId)
       if (!tab) return { activeTabId: tabId }
-      return {
-        activeTabId: tabId,
-        consoleConnectionId: s.consoleConnectionId !== null ? tab.connectionId : s.consoleConnectionId,
-        lastConsoleConnectionId: tab.connectionId
-      }
+      return { activeTabId: tabId, ...consoleFollows(s, tab.connectionId) }
     }),
   showConsole: (connectionId) =>
     set((s) => ({

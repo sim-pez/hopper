@@ -102,6 +102,12 @@ Data flow: renderer → `window.api.*` (preload) → `ipcRenderer.invoke` → `i
   one exception is `initStores()` (main entry, before the window opens): if connections predate
   workspaces it makes a "Default" workspace to hold them. Deleting a workspace deletes its
   connections; `workspaceId` is not part of `ConnectionExport`.
+- **Tabs stay mounted.** `App.tsx` renders every tab and only hides the inactive ones
+  (`.tab-pane[hidden]`), so unsaved row edits, filters and scroll survive a tab switch. A tab
+  view must not add window/document listeners that assume it is the visible one. Unsaved edits
+  are reported per tab to `dirtyTabs` in the store; the renderer pushes "anything unsaved?" to
+  main (`app.setUnsaved`), and main only asks for confirmation on ⌘Q *or* window close when
+  that flag is set, so a dead or reloading renderer can never block a quit.
 - **Query history is per connection**, not per tab or table: everything (console runs,
   query tabs, grid edits) is recorded under `historyKey(connectionId)` and read back from
   the console's History button — the only place it is shown. It persists in

@@ -84,6 +84,7 @@ const api: Api = {
       ipcRenderer.on('app:confirm-quit', handler)
       return () => ipcRenderer.removeListener('app:confirm-quit', handler)
     },
+    setUnsaved: (unsaved: boolean) => ipcRenderer.send('app:set-unsaved', unsaved),
     respondQuit: (canQuit: boolean) => ipcRenderer.send('app:quit-response', canQuit)
   }
 }

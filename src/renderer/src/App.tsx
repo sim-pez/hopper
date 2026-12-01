@@ -27,7 +27,14 @@ export function App(): JSX.Element {
     const offOut = window.api.scripts.onOutput(appendLog)
     const offStatus = window.api.scripts.onStatus(setStatus)
     // Main asks before it tears anything down, so unsaved row edits get a
-    // chance to be kept instead of silently lost on Cmd-Q / window close.
+    // chance to be kept instead of silently lost on Cmd-Q / window close. It
+    // only asks when told there is something to lose, so keep it posted.
+    const reportUnsaved = (dirtyTabs: Record<string, number>) =>
+      window.api.app.setUnsaved(Object.keys(dirtyTabs).length > 0)
+    reportUnsaved(useStore.getState().dirtyTabs)
+    const offDirty = useStore.subscribe((s, prev) => {
+      if (s.dirtyTabs !== prev.dirtyTabs) reportUnsaved(s.dirtyTabs)
+    })
     const offQuit = window.api.app.onConfirmQuit(() => {
       const dirty = Object.keys(useStore.getState().dirtyTabs).length > 0
       if (dirty) setConfirmQuit(true)
@@ -36,6 +43,7 @@ export function App(): JSX.Element {
     return () => {
       offOut()
       offStatus()
+      offDirty()
       offQuit()
     }
   }, [])
@@ -50,9 +58,15 @@ export function App(): JSX.Element {
         <main className="main">
           <TabBar />
           <div className="tab-content">
-            {activeTab?.kind === 'table' && <TableTabView key={activeTab.id} tab={activeTab} />}
-            {activeTab?.kind === 'query' && <QueryTabView key={activeTab.id} tab={activeTab} />}
-            {activeTab?.kind === 'result' && <ResultTabView key={activeTab.id} tab={activeTab} />}
+            {/* Every tab stays mounted and the inactive ones are only hidden, so
+                switching tabs keeps unsaved row edits, filters and scroll. */}
+            {tabs.map((t) => (
+              <div key={t.id} className="tab-pane" hidden={t.id !== activeTabId}>
+                {t.kind === 'table' && <TableTabView tab={t} />}
+                {t.kind === 'query' && <QueryTabView tab={t} />}
+                {t.kind === 'result' && <ResultTabView tab={t} />}
+              </div>
+            ))}
             {!activeTab && (
               <EmptyState
                 icon={<Table size={30} />}
@@ -78,8 +92,8 @@ export function App(): JSX.Element {
       {confirmQuit && (
         <ConfirmDialog
           title="Unsaved changes"
-          message="Some tabs have unsaved row edits. Quit and discard them?"
-          confirmLabel="Discard and quit"
+          message="Some tabs have unsaved row edits. Discard them and close Hopper?"
+          confirmLabel="Discard and close"
           onCancel={() => {
             setConfirmQuit(false)
             window.api.app.respondQuit(false)

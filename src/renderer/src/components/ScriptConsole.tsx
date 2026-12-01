@@ -44,8 +44,12 @@ export function ScriptConsole({ connectionId }: Props): JSX.Element {
   // than the whole editor. A ref, because it is read during the run itself.
   const selection = useRef<EditorSelection>({ start: 0, end: 0 })
 
+  // The connection the running query was sent to. The console follows the
+  // active tab, so by the time Stop is pressed it may be showing another one.
+  const runningOn = useRef<string | null>(null)
+
   const cancel = async () => {
-    await window.api.db.cancelQuery(connectionId)
+    await window.api.db.cancelQuery(runningOn.current ?? connectionId)
   }
 
   // Result sets open in their own tab; the console only reports non-result outcomes.
@@ -111,6 +115,7 @@ export function ScriptConsole({ connectionId }: Props): JSX.Element {
     // Recorded before running: a statement that fails or is cancelled is exactly
     // the one worth pulling back out of history.
     void window.api.history.add(historyKey(connectionId), [{ sql: trimmed, ts: Date.now() }])
+    runningOn.current = connectionId
     try {
       const res = await window.api.db.query(connectionId, trimmed)
       setLastMs(res.durationMs ?? null)
@@ -128,6 +133,7 @@ export function ScriptConsole({ connectionId }: Props): JSX.Element {
     } catch (e) {
       setError(errorText(e))
     } finally {
+      runningOn.current = null
       setRunning(false)
     }
   }

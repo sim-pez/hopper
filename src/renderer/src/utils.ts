@@ -15,6 +15,12 @@ export function isNull(v: unknown): boolean {
   return v === null || v === undefined
 }
 
+/** Whether a column type holds dates or times (Postgres `timestamp with time
+ *  zone`, `date`, `time`…; MySQL `datetime(6)`, `year`…). */
+export function isTemporalType(dataType: string | undefined): boolean {
+  return !!dataType && /date|time|year/i.test(dataType)
+}
+
 /**
  * Parse a text edit back into a value to send to the DB.
  * An empty string is treated as SQL NULL; the literal "NULL" too.

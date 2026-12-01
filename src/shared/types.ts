@@ -383,6 +383,9 @@ export interface Api {
      *  renderer gets a chance to warn about unsaved row edits. Returns an
      *  unsubscribe function. */
     onConfirmQuit: (cb: () => void) => () => void
+    /** Tells main whether any tab has unsaved row edits; it only asks the
+     *  renderer before closing when this was last reported `true`. */
+    setUnsaved: (unsaved: boolean) => void
     /** The renderer's answer to `onConfirmQuit` — quit proceeds only if `true`. */
     respondQuit: (canQuit: boolean) => void
   }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, shell, type IpcMainEvent } from 'electron'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { initStores, registerIpc } from './ipc'
@@ -15,6 +15,41 @@ const appIcon = nativeImage.createFromPath(resource('icon.png'))
 
 /** Must match `--titlebar-h` in styles.css. */
 const TITLE_BAR_HEIGHT = 34
+
+/** Whether the renderer has unsaved row edits, as it last reported. Main only
+ *  asks before closing when this is set, so a renderer that is gone or still
+ *  loading can never hold up a quit. */
+let hasUnsaved = false
+ipcMain.on('app:set-unsaved', (_e, unsaved: boolean) => {
+  hasUnsaved = unsaved
+})
+
+/** The question currently on screen. A second ⌘Q or close while it's up
+ *  shares its answer instead of asking twice. */
+let pendingConfirm: Promise<boolean> | null = null
+
+/** Asks the renderer whether unsaved row edits may be discarded. True straight
+ *  away when there's nothing to lose or no live renderer to ask. */
+function confirmDiscard(win: BrowserWindow | undefined): Promise<boolean> {
+  if (!hasUnsaved || !win || win.isDestroyed() || win.webContents.isCrashed()) return Promise.resolve(true)
+  if (pendingConfirm) return pendingConfirm
+  const contents = win.webContents
+  pendingConfirm = new Promise<boolean>((resolve) => {
+    const finish = (ok: boolean): void => {
+      ipcMain.removeListener('app:quit-response', onResponse)
+      contents.removeListener('render-process-gone', onGone)
+      pendingConfirm = null
+      resolve(ok)
+    }
+    const onResponse = (_e: IpcMainEvent, ok: boolean): void => finish(ok)
+    // A renderer that dies mid-question can't answer, and its edits went with it.
+    const onGone = (): void => finish(true)
+    ipcMain.on('app:quit-response', onResponse)
+    contents.on('render-process-gone', onGone)
+    contents.send('app:confirm-quit')
+  })
+  return pendingConfirm
+}
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -40,6 +75,26 @@ function createWindow(): void {
   })
 
   win.on('ready-to-show', () => win.show())
+
+  // Closing the window (its close button, ⌘W, or how Linux quits) asks first
+  // when there are unsaved row edits, same as ⌘Q.
+  let closeConfirmed = false
+  win.on('close', (e) => {
+    if (closeConfirmed || !hasUnsaved) return
+    e.preventDefault()
+    void confirmDiscard(win).then((ok) => {
+      if (!ok || win.isDestroyed()) return
+      closeConfirmed = true
+      win.close()
+    })
+  })
+  // A reload or a closed window takes its edits with it; the next page reports afresh.
+  win.webContents.on('did-navigate', () => {
+    hasUnsaved = false
+  })
+  win.on('closed', () => {
+    hasUnsaved = false
+  })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -77,24 +132,16 @@ app.on('window-all-closed', async () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-// Set once the renderer has confirmed it's safe to quit (or had nothing to
-// confirm), so the second before-quit firing from app.exit() below doesn't
-// re-ask and deadlock.
-let quitConfirmed = false
+// Set once a quit is past its confirmation and shutting down, so another ⌘Q
+// in the meantime doesn't start a second shutdown.
+let quitting = false
 
 app.on('before-quit', async (e) => {
   e.preventDefault()
-  if (!quitConfirmed) {
-    const win = BrowserWindow.getAllWindows()[0]
-    const canQuit = win
-      ? await new Promise<boolean>((resolve) => {
-          ipcMain.once('app:quit-response', (_e, ok: boolean) => resolve(ok))
-          win.webContents.send('app:confirm-quit')
-        })
-      : true
-    if (!canQuit) return
-    quitConfirmed = true
-  }
+  if (quitting) return
+  const ok = await confirmDiscard(BrowserWindow.getAllWindows()[0])
+  if (!ok || quitting) return
+  quitting = true
   // Ensure port-forward processes are reaped before exit.
   await shutdownAll()
   app.exit(0)
